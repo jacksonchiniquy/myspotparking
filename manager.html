@@ -1730,14 +1730,20 @@ const SUPABASE_ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS
 // Each portal keeps its own sign-in, so being signed in to one portal never
 // carries over to another tab (e.g. admin and manager open side by side).
 let pwRecovery=/type=recovery/.test(location.hash); // arrived from a "set / reset your password" email
+// LotHQ admin "Open as": manager.html?as=<user id> shows that manager's portal.
+// The admin stays signed in as themselves (the admin portal's own sign-in is reused),
+// so every change is saved and logged as the admin, never as the manager.
+const VIEW_AS=(()=>{const v=new URLSearchParams(location.search).get('as')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)?v:null;})();
+let viewAsAdmin=null; // the admin's own users row while viewing as someone
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON,{
-  auth:{storageKey:'msp-auth-manager'},
-  global:{headers:{'x-msp-portal':'manager'}},
+  auth:{storageKey:VIEW_AS?'msp-auth-admin':'msp-auth-manager'},
+  global:{headers:{'x-msp-portal':VIEW_AS?'admin':'manager'}},
 });
 sb.auth.onAuthStateChange((ev,session)=>{
-  if(ev==='PASSWORD_RECOVERY'){pwRecovery=true;if(currentUser) showPwGate();return;}
+  if(ev==='PASSWORD_RECOVERY'){if(VIEW_AS) return;pwRecovery=true;if(currentUser) showPwGate();return;}
   // Another tab signed out, or signed in as someone else: reload so this tab never shows the wrong account
-  if(currentUser&&(ev==='SIGNED_OUT'||(session&&session.user&&session.user.id!==currentUser.id))) location.replace(location.pathname);
+  const signedInId=viewAsAdmin?viewAsAdmin.id:currentUser&&currentUser.id;
+  if(currentUser&&(ev==='SIGNED_OUT'||(session&&session.user&&session.user.id!==signedInId))) location.replace(VIEW_AS?'/admin.html':location.pathname);
 });
 
 let currentUser=null;
@@ -1823,7 +1829,12 @@ async function handleSignIn(){
 // Activity log (admin can see who did what). Never blocks or shows errors.
 function logAct(action,summary,extra){
   try{sb.auth.getUser().then(({data})=>{const id=data&&data.user&&data.user.id;if(!id)return;
-    sb.from('activity_log').insert(Object.assign({actor_id:id,action:action,summary:summary,portal:'manager',source:'app'},extra||{})).then(()=>{},()=>{});}).catch(()=>{});}catch(e){}
+    const asWho=viewAsAdmin&&currentUser?(currentUser.full_name||currentUser.email):null;
+    const row=Object.assign({actor_id:id,action:action,summary:summary,portal:'manager',source:'app'},extra||{});
+    // Admin working in someone's manager portal: logged as the admin, with whose portal it was
+    if(asWho){row.portal='admin';row.actor_role='admin';row.summary=(summary||'')+' (in '+asWho+'\'s manager portal)';
+      row.details=Object.assign({},row.details||{},{viewing_as:currentUser.id,viewing_as_name:asWho});}
+    sb.from('activity_log').insert(row).then(()=>{},()=>{});}).catch(()=>{});}catch(e){}
 }
 
 
@@ -1837,6 +1848,7 @@ async function handleForgotPassword(){
 }
 
 async function checkExistingSession(){
+  if(VIEW_AS) return startViewAs();
   const {data:{session}}=await sb.auth.getSession();
   if(session){
     const {data:profile}=await sb.from('users').select('*').eq('id',session.user.id).single();
@@ -1868,9 +1880,51 @@ async function savePwGate(){
   toast('Password saved');
 }
 
+// ── ADMIN "OPEN AS" ─────────────────────────────────────────
+async function startViewAs(){
+  const {data:{session}}=await sb.auth.getSession();
+  const me=session?(await sb.from('users').select('*').eq('id',session.user.id).maybeSingle()).data:null;
+  if(!me||me.role!=='admin') return viewAsStop('Sign in to the LotHQ admin portal first, then use "Open as" from there.');
+  const {data:target}=await sb.from('users').select('*').eq('id',VIEW_AS).maybeSingle();
+  if(!target) return viewAsStop('That account wasn\'t found. It may have been deleted.');
+  if(target.role!=='manager') return viewAsStop('That account isn\'t a property manager login, so it has no manager portal to open.');
+  viewAsAdmin=me;pwRecovery=false;
+  showViewAsBar(target);
+  enterApp(target);
+  logAct('admin.view_as','Opened the manager portal');
+}
+function viewAsStop(msg){
+  const g=document.getElementById('gate');if(g) g.style.display='none';
+  const box=document.createElement('div');
+  box.style.cssText='max-width:440px;margin:12vh auto;padding:28px;border:1px solid #e2e8f0;border-radius:14px;background:#fff;font-family:inherit;text-align:center;';
+  box.innerHTML='<h2 style="margin:0 0 10px;font-size:20px;">Can\'t open this account</h2><p style="margin:0 0 20px;color:#475569;line-height:1.5;"></p><a href="/admin.html" style="display:inline-block;background:#2859a8;color:#fff;text-decoration:none;padding:10px 18px;border-radius:9px;font-weight:600;">Go to the admin portal</a>';
+  box.querySelector('p').textContent=msg;
+  document.body.appendChild(box);
+}
+function showViewAsBar(target){
+  const bar=document.createElement('div');
+  bar.id='view-as-bar';
+  bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:700;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 16px;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;font-size:13px;line-height:1.4;';
+  bar.innerHTML='<span style="flex:1;min-width:220px;"><b>Viewing as <span data-v="name"></span></b> <span data-v="email" style="opacity:.8;"></span><br>You\'re signed in as LotHQ admin. Changes you make are saved as you.</span><button type="button" onclick="exitViewAs()" style="background:#78350f;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-weight:600;cursor:pointer;font-size:13px;">Exit</button>';
+  bar.querySelector('[data-v="name"]').textContent=target.full_name||target.email||'manager';
+  bar.querySelector('[data-v="email"]').textContent=target.full_name&&target.email?'('+target.email+')':'';
+  document.body.insertBefore(bar,document.body.firstChild);
+  // Keep the portal's own top bar and page below the banner (the top bar is fixed at the top)
+  const fit=()=>{const h=bar.offsetHeight,nav=document.querySelector('.topnav');if(nav) nav.style.top=h+'px';document.body.style.paddingTop=h+'px';};
+  fit();window.addEventListener('resize',fit);
+  document.title='Viewing as '+(target.full_name||target.email)+' · LotHQ';
+}
+function exitViewAs(){
+  window.close();
+  // Tabs not opened by the admin portal can't close themselves
+  setTimeout(()=>location.replace('/admin.html'),200);
+}
+// Things only the account's owner can do; blocked while an admin is viewing as them
+const VIEW_AS_BLOCKED='Only the manager can do this from their own login. You can reset their password from the admin portal.';
+
 function enterApp(profile){
   currentUser=profile;
-  if(profile.must_change_password||pwRecovery) showPwGate();
+  if(!viewAsAdmin&&(profile.must_change_password||pwRecovery)) showPwGate();
   document.getElementById('gate').style.display='none';
   document.getElementById('app').style.display='block';
   const initials=(profile.full_name||'?').split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
@@ -1888,6 +1942,7 @@ function enterApp(profile){
 }
 
 async function signOut(){
+  if(viewAsAdmin) return exitViewAs(); // never sign the admin out of the admin portal
   await sb.auth.signOut();
   // Start fresh so nothing from this account stays on screen for the next one
   location.replace(location.pathname);
@@ -1915,6 +1970,7 @@ const PO_STATUS={
 let _po=null,_poType=null,_poChoice=null,_poEditing=false,_poBusy=false;
 const poMoney=c=>'$'+(Number(c||0)/100).toFixed(2);
 async function payoutsApi(payload){
+  if(viewAsAdmin&&payload&&payload.action!=='status') return {error:'Payout setup has to be done by the property\'s owner in their own login. Stripe requires it.'};
   const {data:{session}}=await sb.auth.getSession();
   try{
     const res=await fetch('/.netlify/functions/payouts',{method:'POST',
@@ -1975,6 +2031,7 @@ async function saveProfile(){
 }
 function openChangePw(){
   closeMeMenu();
+  if(viewAsAdmin){toast(VIEW_AS_BLOCKED);return;}
   ['cp-new','cp-new2'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('cp-err').classList.remove('show');
   openModal('modal-changepw');
@@ -2149,6 +2206,12 @@ function applyRoleUI(){
   if(nm&&r!=='owner'){const pill=document.createElement('span');pill.id='pd-role-pill';pill.className='role-pill';pill.textContent=ROLE_NAMES[r];nm.appendChild(pill);}
 }
 async function teamApi(payload){
+  if(viewAsAdmin){
+    if(['changePassword','changeEmail'].includes(payload.action)) return {error:VIEW_AS_BLOCKED};
+    if(payload.action==='requestProperty') return {error:'You\'re viewing as this manager. Add the property from the admin portal instead.'};
+    payload=Object.assign({asUserId:currentUser.id},payload);
+    if(payload.action==='updateProfile'&&!payload.userId) payload.userId=currentUser.id;
+  }
   const {data:{session}}=await sb.auth.getSession();
   try{
     const res=await fetch('/.netlify/functions/team',{method:'POST',
