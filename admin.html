@@ -1080,6 +1080,7 @@ function renderManagers(data){
       <td style="font-size:12px;text-align:center">${permits}</td>
       <td style="font-size:12px;color:var(--text3)">${m.created_at?new Date(m.created_at).toLocaleDateString():'—'}</td>
       <td><div class="tbl-actions">
+        <button class="btn btn-primary btn-sm" title="Open their manager portal as they see it" onclick="openAs('${m.id}')">Open as</button>
         <button class="btn btn-ghost btn-sm" onclick="openPerson('${m.id}')">Properties</button>
         <button class="btn btn-ghost btn-sm" onclick="openFeatureModal('${m.id}')">Plan</button>
         <button class="btn btn-ghost btn-sm" onclick="openPerson('${m.id}')">View</button>
@@ -1111,6 +1112,7 @@ function renderProperties(data){
       <td style="white-space:nowrap;">${billingCell(p)}</td>
       <td style="white-space:nowrap;">${accessCell(p)}</td>
       <td><div class="tbl-actions">
+        <button class="btn btn-primary btn-sm" title="Open this property in its main manager's portal (QR codes, signs, units, permits)" onclick="openAs('${p.manager_id||''}','${p.id}')">Open</button>
         <button class="btn btn-ghost btn-sm" onclick="openPropEdit('${p.id}')">Edit</button>
         <button class="btn btn-danger btn-sm" onclick="confirmDelete('property','${p.id}','${(p.name||'').replace(/'/g,'')}')">Delete</button>
       </div></td>
@@ -1688,8 +1690,12 @@ async function doDelete(type,id){
   toast('Deleted successfully');
 }
 
-function impersonate(managerId,role){
-  toast('Viewing manager: '+mgrName(managerId));
+// "Open as": that manager's portal in a new tab, exactly as they see it.
+// You stay signed in as yourself; changes are saved and logged as you.
+// propertyId (optional) opens straight to that property.
+function openAs(userId,propertyId){
+  if(!userId){toast('This property has no main manager yet. Set one with Edit first.');return;}
+  window.open('/manager.html?as='+encodeURIComponent(userId)+(propertyId?'#property/'+encodeURIComponent(propertyId):''),'_blank');
 }
 
 // ── PLANS & FEATURES ─────────────────────────────────────────────

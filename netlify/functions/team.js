@@ -176,6 +176,16 @@ async function personRow(userId) {
   return u;
 }
 
+// Admin "Open as" (manager.html?as=…): a LotHQ admin working in someone's manager
+// portal sends asUserId, so lists show that person's properties and team, not every
+// property. Only for admins, only manager logins. The admin stays the one logged.
+async function viewedAs(me, body) {
+  if (!body || !body.asUserId || me.role !== 'admin') return me;
+  const u = await personRow(body.asUserId);
+  if (u.role !== 'manager') throw new UserError('That account isn\'t a manager login.');
+  return u;
+}
+
 // Properties where `me` is an Owner (main manager, or a team Owner). Admins: all.
 async function ownedProps(me) {
   if (me.role === 'admin') return sb('GET', 'properties?select=id,name,manager_id&order=name');
@@ -268,7 +278,7 @@ const TZ_OK = z => TZ_LIST.includes(z);
 
 const actions = {
   async mine(body, event) {
-    const me = await signedIn(event);
+    const me = await viewedAs(await signedIn(event), body);
     const rows = await sb('GET', `property_team?user_id=eq.${me.id}&status=eq.active&select=property_id,role`).catch(() => []);
     return { roles: Object.fromEntries(rows.map(r => [r.property_id, r.role])) };
   },
@@ -708,7 +718,7 @@ const actions = {
 
   // ── Owners' Team page (admins can use these too) ──
   async myTeam(body, event) {
-    const me = await signedIn(event);
+    const me = await viewedAs(await signedIn(event), body);
     if (me.role !== 'manager' && me.role !== 'admin') throw new UserError('Please sign in again.', 401);
     const props = await ownedProps(me);
     if (!props.length) return { properties: [], people: [] };
@@ -831,12 +841,14 @@ const actions = {
     return { ok: true, direct, count: list.length };
   },
 
-  async removeEverywhere({ email }, event) {
+  async removeEverywhere(body, event) {
+    let { email } = body;
     const me = await signedIn(event);
+    const owner = await viewedAs(me, body);   // admin viewing as an owner: only that owner's properties
     email = String(email || '').trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw new UserError('Person not found.', 404);
-    if (email === String(me.email || '').toLowerCase()) throw new UserError('You can\'t remove yourself. Ask another owner or LotHQ.');
-    const props = await ownedProps(me);
+    if (email === String(owner.email || '').toLowerCase()) throw new UserError('You can\'t remove yourself. Ask another owner or LotHQ.');
+    const props = await ownedProps(owner);
     if (!props.length) throw new UserError('Only a property\'s owner can manage its team.', 403);
     const rows = await sb('GET', `property_team?email=eq.${q(email)}&property_id=in.(${props.map(p => p.id).join(',')})&select=id,property_id`);
     if (!rows.length) return { ok: true, removed: 0 };
