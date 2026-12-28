@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="violations-pager.js"></script>
+<script src="view-as-bar.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -1907,31 +1908,25 @@ async function startViewAs(){
   enterApp(target);
   logAct('admin.view_as','Opened the manager portal');
 }
-function viewAsStop(msg){
-  const g=document.getElementById('gate');if(g) g.style.display='none';
-  const box=document.createElement('div');
-  box.style.cssText='max-width:440px;margin:12vh auto;padding:28px;border:1px solid #e2e8f0;border-radius:14px;background:#fff;font-family:inherit;text-align:center;';
-  box.innerHTML='<h2 style="margin:0 0 10px;font-size:20px;">Can\'t open this account</h2><p style="margin:0 0 20px;color:#475569;line-height:1.5;"></p><a href="/admin.html" style="display:inline-block;background:#2859a8;color:#fff;text-decoration:none;padding:10px 18px;border-radius:9px;font-weight:600;">Go to the admin portal</a>';
-  box.querySelector('p').textContent=msg;
-  document.body.appendChild(box);
-}
+function viewAsStop(msg){ViewAsBar.stop(msg);}
 function showViewAsBar(target){
-  const bar=document.createElement('div');
-  bar.id='view-as-bar';
-  bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:700;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 16px;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;font-size:13px;line-height:1.4;';
-  bar.innerHTML='<span style="flex:1;min-width:220px;"><b>Viewing as <span data-v="name"></span></b> <span data-v="email" style="opacity:.8;"></span><br>You\'re signed in as LotHQ admin. Changes you make are saved as you.</span><button type="button" onclick="exitViewAs()" style="background:#78350f;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-weight:600;cursor:pointer;font-size:13px;">Exit</button>';
-  bar.querySelector('[data-v="name"]').textContent=target.full_name||target.email||'manager';
-  bar.querySelector('[data-v="email"]').textContent=target.full_name&&target.email?'('+target.email+')':'';
-  document.body.insertBefore(bar,document.body.firstChild);
-  // Keep the portal's own top bar and page below the banner (the top bar is fixed at the top)
-  const fit=()=>{const h=bar.offsetHeight,nav=document.querySelector('.topnav');if(nav) nav.style.top=h+'px';document.body.style.paddingTop=h+'px';};
-  fit();window.addEventListener('resize',fit);
-  document.title='Viewing as '+(target.full_name||target.email)+' · LotHQ';
+  ViewAsBar.show({who:target.full_name||target.email||'manager',detail:target.full_name?target.email:'',onExit:exitViewAs});
 }
-function exitViewAs(){
-  window.close();
-  // Tabs not opened by the admin portal can't close themselves
-  setTimeout(()=>location.replace('/admin.html'),200);
+function exitViewAs(){ViewAsBar.exit();}
+// While viewing as a manager: open one of their units' resident portal (unit login)
+async function openUnitAsAdmin(propertyId,unitNumber){
+  const w=window.open('about:blank','_blank'); // open now so the browser doesn't block it
+  const {data:{session}}=await sb.auth.getSession();
+  let r={};
+  try{
+    const res=await fetch('/.netlify/functions/unit-api',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session?.access_token||'')},
+      body:JSON.stringify({action:'adminOpenUnit',propertyId,unitNumber})});
+    r=await res.json().catch(()=>({}));if(!res.ok&&!r.error) r.error='Something went wrong. Please try again.';
+  }catch(e){r={error:'Could not reach the server. Check your connection.'};}
+  if(r.error){if(w) w.close();toast(r.error);return;}
+  const pass=btoa(unescape(encodeURIComponent(JSON.stringify({token:r.token,propertyId,unitNumber:r.unitNumber,propertyName:r.propertyName,word:propWord(allProperties.find(p=>p.id===propertyId))}))));
+  const url='/unit.html#viewas='+encodeURIComponent(pass);
+  if(w) w.location.href=url; else location.href=url;
 }
 // Things only the account's owner can do; blocked while an admin is viewing as them
 const VIEW_AS_BLOCKED='Only the manager can do this from their own login. You can reset their password from the admin portal.';
@@ -6407,6 +6402,7 @@ function renderUnitsTab(){
             ${inviteUsed||hasPassword||slots.some(x=>x.spot_paid&&(x.paid_via||'card')==='card')?`<button class="btn btn-ghost btn-sm" title="Tenant turnover: removes the current tenant and gets the unit ready for the next one" onclick="openMoveOut('${inv.id}','${unitNum}')">Move Out Tenant</button>`:''}
           `:`<button class="btn btn-ghost btn-sm" onclick="generateInviteCodeForUnit('${inv.id}','${unitNum}')">Generate Invite</button>`}
           ${(_tenanciesByUnit[unitNum]||[]).length?`<button class="btn btn-ghost btn-sm" onclick="openPastTenants('${escHtml(unitNum)}')">Past Tenants (${_tenanciesByUnit[unitNum].length})</button>`:''}
+          ${viewAsAdmin?`<button class="btn btn-ghost btn-sm" title="LotHQ admin: open this resident portal as they see it" data-unit="${escHtml(unitNum)}" onclick="openUnitAsAdmin(currentPropertyId,this.dataset.unit)">Open as resident</button>`:''}
           <button class="btn btn-ghost btn-sm" onclick="openAddUnitSlot('${unitNum}')">+ Slot</button>
         </div>
       </div>

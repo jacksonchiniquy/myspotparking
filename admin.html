@@ -1535,6 +1535,7 @@ function renderResidents(data){
       <td style="font-size:12px;text-align:center">${permitCount}</td>
       <td style="font-size:12px;color:var(--text3)">${r.created_at?new Date(r.created_at).toLocaleDateString():'—'}</td>
       <td><div class="tbl-actions">
+        <button class="btn btn-primary btn-sm" title="Open their resident portal as they see it" onclick="openAsResident('${r.id}')">Open as</button>
         <button class="btn btn-danger btn-sm" onclick="confirmDelete('user','${r.id}','${(r.full_name||r.email||'').replace(/'/g,'')}')">Delete</button>
       </div></td>
     </tr>`;
@@ -1735,9 +1736,14 @@ async function doDelete(type,id){
 // "Open as": that manager's portal in a new tab, exactly as they see it.
 // You stay signed in as yourself; changes are saved and logged as you.
 // propertyId (optional) opens straight to that property.
+// Unit logins are opened from a property's Units tab once you're in the manager portal.
 function openAs(userId,propertyId){
   if(!userId){toast('This property has no main manager yet. Set one with Edit first.');return;}
   window.open('/manager.html?as='+encodeURIComponent(userId)+(propertyId?'#property/'+encodeURIComponent(propertyId):''),'_blank');
+}
+// A resident's LotHQ Login portal, as they see it
+function openAsResident(userId){
+  window.open('/holder.html?as='+encodeURIComponent(userId),'_blank');
 }
 
 // ── PLANS & FEATURES ─────────────────────────────────────────────

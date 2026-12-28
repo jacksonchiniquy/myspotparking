@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://js.stripe.com/v3/"></script>
 <script src="terms-box.js"></script>
+<script src="view-as-bar.js"></script>
 <style>
 :root{
   --bg:#f0f4ff;--surface:#ffffff;--surface2:#f4f7ff;
@@ -499,9 +500,14 @@ const SUPABASE_URL='https://ajadbfojccztiauxyxos.supabase.co';
 const SUPABASE_ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFqYWRiZm9qY2N6dGlhdXh5eG9zIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3OTU1NDcsImV4cCI6MjA5MjM3MTU0N30.dHMc-kGb0YFHnTfxnwGYfikmKZBLPzS5lfe6SyRsguU';
 // Each portal keeps its own sign-in, so being signed in to one portal never
 // carries over to another tab (e.g. admin and manager open side by side).
+// LotHQ admin "Open as": holder.html?as=<user id> shows that resident's portal. The admin
+// stays signed in as themselves (the admin portal's sign-in is reused), so changes are
+// saved and logged as the admin.
+const VIEW_AS=(()=>{const v=new URLSearchParams(location.search).get('as')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)?v:null;})();
+let viewAsAdmin=null; // the admin's own users row while viewing as someone
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON,{
-  auth:{storageKey:'msp-auth-holder'},
-  global:{headers:{'x-msp-portal':'resident'}},
+  auth:{storageKey:VIEW_AS?'msp-auth-admin':'msp-auth-holder'},
+  global:{headers:{'x-msp-portal':VIEW_AS?'admin':'resident'}},
 });
 
 let cu=null;
@@ -649,13 +655,28 @@ async function handleForgotPassword(){
 }
 
 async function checkExistingSession(){
+  if(VIEW_AS) return startViewAs();
   const {data:{session}}=await sb.auth.getSession();
   if(!session) return;
   const {data:profile}=await sb.from('users').select('*').eq('id',session.user.id).single();
   if(profile&&profile.role==='holder') enterApp(profile);
 }
 
+async function startViewAs(){
+  const {data:{session}}=await sb.auth.getSession();
+  const me=session?(await sb.from('users').select('*').eq('id',session.user.id).maybeSingle()).data:null;
+  if(!me||me.role!=='admin') return ViewAsBar.stop('Sign in to the LotHQ admin portal first, then use "Open as" from there.');
+  const {data:target}=await sb.from('users').select('*').eq('id',VIEW_AS).maybeSingle();
+  if(!target) return ViewAsBar.stop('That account wasn\'t found. It may have been deleted.');
+  if(target.role!=='holder') return ViewAsBar.stop('That account isn\'t a resident (LotHQ Login) account.');
+  viewAsAdmin=me;
+  ViewAsBar.show({who:target.full_name||target.email||'resident',detail:target.full_name?target.email:'',onExit:signOut});
+  enterApp(target);
+  logAct('admin.view_as','Opened the resident portal');
+}
+
 async function signOut(){
+  if(viewAsAdmin) return ViewAsBar.exit(); // never sign the admin out of the admin portal
   await sb.auth.signOut();
   document.getElementById('gate').style.display='flex';
   document.getElementById('app').style.display='none';
@@ -1035,7 +1056,8 @@ function mountResidentTerms(propertyId,origPlate){
   hvTerms=null;hvTermsProp=propertyId||null;hvOrigPlate=(origPlate||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   TermsBox.mount('hv-terms',null);
   if(!propertyId) return;
-  TermsBox.fetchTerms(propertyId,'resident_vehicle').then(t=>{if(hvTermsProp===propertyId) hvTerms=TermsBox.mount('hv-terms',t);});
+  // Admin "Open as": no terms checkbox; agreeing to the Parking Terms stays with the resident
+  TermsBox.fetchTerms(propertyId,'resident_vehicle').then(t=>{if(hvTermsProp===propertyId) hvTerms=TermsBox.mount('hv-terms',viewAsAdmin?null:t);});
 }
 
 function openEditVehicle(vehicleId){
@@ -1155,6 +1177,7 @@ async function removeSelfPermit(id){
 // ── BILLING / STRIPE ──────────────────────────────────────────────────────────────
 
 async function manageBilling(){
+  if(viewAsAdmin){toast('Only the resident can open their card billing, from their own login.');return;}
   const {data:{session}}=await sb.auth.getSession();
   const btn=document.getElementById('btn-manage-billing');
   if(btn){btn.disabled=true;btn.textContent='Opening...';}
@@ -1242,7 +1265,11 @@ checkExistingSession();
 // Activity log (admin can see who did what). Never blocks or shows errors.
 function logAct(action,summary,extra){
   try{sb.auth.getUser().then(({data})=>{const id=data&&data.user&&data.user.id;if(!id)return;
-    sb.from('activity_log').insert(Object.assign({actor_id:id,action:action,summary:summary,portal:'resident',source:'app'},extra||{})).then(()=>{},()=>{});}).catch(()=>{});}catch(e){}
+    const row=Object.assign({actor_id:id,action:action,summary:summary,portal:'resident',source:'app'},extra||{});
+    // Admin working in a resident's portal: logged as the admin, with whose portal it was
+    if(viewAsAdmin&&cu){const who=cu.full_name||cu.email;row.portal='admin';row.actor_role='admin';row.summary=(summary||'')+' (in '+who+'\'s resident portal)';
+      row.details=Object.assign({},row.details||{},{viewing_as:cu.id,viewing_as_name:who});}
+    sb.from('activity_log').insert(row).then(()=>{},()=>{});}).catch(()=>{});}catch(e){}
 }
 </script>
 <script src="vehicle-picker.js"></script>

@@ -25,6 +25,10 @@
 //   guestSummary { token }                   guest pass types, what's left, recent passes
 //   guestIssue   { token, typeId, plate?, state?, vehicle?, guestName? }  give a guest pass
 //   guestCancel  { token, id }               cancel an unused code (pass comes back) or end a pass early
+//   adminOpenUnit { propertyId, unitNumber } (Authorization: Bearer <admin login>) → { token, ... }
+//                 LotHQ admin "Open as": a short session in that unit's portal. Changes are
+//                 logged as the admin; password, email, card billing and terms agreements stay
+//                 with the resident.
 
 const crypto = require('crypto');
 const { hashPassword, verifyPassword, isHashed, generatePassword } = require('./lib/unit-password');
@@ -78,6 +82,14 @@ function makeToken(propertyId, unitNumber, storedPassword) {
   const sig = crypto.createHmac('sha256', TOKEN_KEY()).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
+// Admin "Open as" session: same signed token, marked with the admin, and shorter
+const ADMIN_VIEW_HOURS = 2;
+function makeAdminToken(propertyId, unitNumber, storedPassword, admin) {
+  const payload = b64(JSON.stringify({ p: propertyId, u: unitNumber, pv: passwordVersion(storedPassword),
+    adm: admin.id, an: String(admin.name || 'LotHQ admin').slice(0, 80), exp: Date.now() + ADMIN_VIEW_HOURS * 3600e3 }));
+  const sig = crypto.createHmac('sha256', TOKEN_KEY()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
 function readToken(token) {
   const [payload, sig] = String(token || '').split('.');
   if (!payload || !sig) throw new UserError('Please sign in again.', 401);
@@ -100,7 +112,11 @@ async function authUnit(token) {
   const slots = await getSlots(t.p, t.u);
   if (!slots.length) throw new UserError('This unit no longer exists. Contact your property manager.', 401);
   if (passwordVersion(passwordSlot(slots).unit_password) !== t.pv) throw new UserError('Your password was changed. Please sign in again.', 401);
-  return { propertyId: t.p, unitNumber: t.u, slots };
+  return { propertyId: t.p, unitNumber: t.u, slots, admin: t.adm ? { id: t.adm, name: t.an || 'LotHQ admin' } : null };
+}
+// Things only the resident can do; refused in an admin "Open as" session
+function residentOnly(u) {
+  if (u.admin) throw new UserError('Only the resident can do this from their own login.', 403);
 }
 
 // What the browser is allowed to see about a slot (no password, no invite code)
@@ -331,11 +347,12 @@ const actions = {
   async addVehicle({ token, vehicle, termsVersion }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
     const terms = require('./lib/terms');
-    const termsErr = await terms.checkAccepted(u.propertyId, 'unit_vehicle', termsVersion);
+    // An admin adding a vehicle is like a manager adding one: no agreement is recorded for the resident
+    const termsErr = u.admin ? null : await terms.checkAccepted(u.propertyId, 'unit_vehicle', termsVersion);
     if (termsErr) throw new UserError(termsErr);
     const fields = vehicleFields(vehicle || {});
     await sb('POST', 'unit_vehicles', { property_id: u.propertyId, unit_number: u.unitNumber, ...fields });
-    await terms.recordAcceptance({ propertyId: u.propertyId, placement: 'unit_vehicle', version: termsVersion, plate: fields.plate,
+    if (!u.admin) await terms.recordAcceptance({ propertyId: u.propertyId, placement: 'unit_vehicle', version: termsVersion, plate: fields.plate,
       acceptedBy: unitWho(u), event });
     return { ok: true };
   },
@@ -359,7 +376,7 @@ const actions = {
   async assign({ token, slotId, vehicleId, termsVersion }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
     const terms = require('./lib/terms');
-    const termsErr = await terms.checkAccepted(u.propertyId, 'unit_vehicle', termsVersion);
+    const termsErr = u.admin ? null : await terms.checkAccepted(u.propertyId, 'unit_vehicle', termsVersion);
     if (termsErr) throw new UserError(termsErr);
     const slot = u.slots.find(s => s.id === slotId);
     if (!slot) throw new UserError('That parking spot is not part of this unit.', 403);
@@ -370,14 +387,16 @@ const actions = {
     if (!UUID_RE.test(String(vehicleId || ''))) throw new UserError('Select a vehicle first.');
     const veh = await sb('GET', `unit_vehicles?id=eq.${vehicleId}&property_id=eq.${q(u.propertyId)}&unit_number=eq.${q(u.unitNumber)}&select=*`);
     if (!veh?.length) throw new UserError('Vehicle not found.', 404);
-    await assignToSlot({ ...u, slotId, vehicle: veh[0], assignedBy: 'tenant' });
-    await terms.recordAcceptance({ propertyId: u.propertyId, placement: 'unit_vehicle', version: termsVersion, plate: veh[0].plate,
+    // An admin assigning works like a manager assigning: no agreement is recorded for the resident
+    await assignToSlot({ ...u, slotId, vehicle: veh[0], assignedBy: u.admin ? 'manager' : 'tenant' });
+    if (!u.admin) await terms.recordAcceptance({ propertyId: u.propertyId, placement: 'unit_vehicle', version: termsVersion, plate: veh[0].plate,
       acceptedBy: unitWho(u), event });
     return { ok: true, plate: veh[0].plate };
   },
 
   async saveEmail({ token, email }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
+    residentOnly(u);
     email = String(email || '').trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw new UserError('Enter a valid email address.');
     await sb('PATCH', `property_units?property_id=eq.${q(u.propertyId)}&unit_number=eq.${q(u.unitNumber)}`, { tenant_email: email });
@@ -386,6 +405,7 @@ const actions = {
 
   async changePassword({ token, password }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
+    residentOnly(u);
     if (typeof password !== 'string' || password.length < 6) throw new UserError('Password must be at least 6 characters.');
     const stored = hashPassword(password);
     await sb('PATCH', `property_units?property_id=eq.${q(u.propertyId)}&unit_number=eq.${q(u.unitNumber)}`, { unit_password: stored });
@@ -424,6 +444,7 @@ const actions = {
   // ── Paid spots added after sign-up ─────────────────────────
   async addSpotCheckout({ token, slotId }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
+    residentOnly(u);
     const slot = u.slots.find(x => x.id === slotId);
     const problem = spotProblem(slot);
     if (problem) throw new UserError(problem);
@@ -438,6 +459,7 @@ const actions = {
 
   async billingPortal({ token }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
+    residentOnly(u);
     const { customer, account } = await unitCustomerInfo(u.propertyId, u.unitNumber);
     if (!customer) throw new UserError('There is no card billing on this unit yet.');
     return { url: await connect.portalUrl(stripe(), customer, account, `${SITE}/unit.html`) };
@@ -636,6 +658,26 @@ const actions = {
   },
 
   // ── Guest passes ──────────────────────────────────────────
+  // LotHQ admin "Open as" a unit login (from the manager portal's Units tab while viewing as a manager)
+  async adminOpenUnit({ propertyId, unitNumber }, event, ctx = {}) {
+    const auth = event.headers?.authorization || event.headers?.Authorization || '';
+    const jwt = auth.replace(/^Bearer\s+/i, '');
+    if (!jwt) throw new UserError('Please sign in again.', 401);
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${jwt}` } });
+    if (!res.ok) throw new UserError('Please sign in again.', 401);
+    const { id: userId } = await res.json();
+    const [me] = await sb('GET', `users?id=eq.${q(userId)}&select=id,role,full_name,email`);
+    if (!me || me.role !== 'admin') throw new UserError('Not allowed.', 403);
+    unitNumber = String(unitNumber || '').trim();
+    if (!UUID_RE.test(String(propertyId || '')) || !unitNumber) throw new UserError('Unit not found.');
+    const slots = await getSlots(propertyId, unitNumber);
+    if (!slots.length) throw new UserError('Unit not found.', 404);
+    const admin = { id: me.id, name: me.full_name || me.email };
+    ctx.u = { propertyId, unitNumber, slots, admin };
+    const token = makeAdminToken(propertyId, unitNumber, passwordSlot(slots).unit_password, admin);
+    return { token, propertyName: await propertyName(propertyId), unitNumber, adminName: admin.name };
+  },
+
   async guestSummary({ token }, event, ctx = {}) {
     const u = ctx.u = await authUnit(token);
     const g = await guestContext(u);
@@ -771,6 +813,7 @@ const LOG = {
   managerCancelSpot: (b, r, u) => ['billing.spot_cancelled', `Cancelled card billing for ${(r.spots || []).join(', ')}`, { subscription: u?.cancelPlan?.subscription || null }],
   guestIssue:  (b, r, u) => ['guest.issued', u?.guest?.plate ? `Gave a ${u.guest.type} to ${u.guest.plate}` : `Created a ${u?.guest?.type || 'guest pass'} code ${u?.guest?.code || ''}`],
   guestCancel: (b, r, u) => ['guest.cancelled', u?.guest?.how === 'ended' ? `Ended the guest pass for ${u.guest.plate} early` : `Cancelled unused guest code ${u?.guest?.code || ''}`],
+  adminOpenUnit:     (b, r, u) => ['admin.view_as', 'Opened the resident portal'],
   managerMoveOut:    (b, r, u) => ['unit.moved_out', `Moved out ${u?.moveOut?.tenantName || u?.moveOut?.tenantEmail || 'the tenant'}`
     + (u?.moveOut?.plates?.length ? ` · voided ${u.moveOut.plates.join(', ')}` : '')
     + (u?.moveOut?.cardBilling ? ` · cancelled ${u.moveOut.cardBilling} card subscription${u.moveOut.cardBilling === 1 ? '' : 's'}` : '')
@@ -785,6 +828,16 @@ async function logUnitAction(body, result, ctx) {
   const [action, summary, details] = made;
   const isManager = body.action.startsWith('manager');
   const tenant = (u.slots || []).find(x => x.tenant_name || x.tenant_email) || {};
+  if (u.admin && !isManager) {
+    // LotHQ admin working in this unit's portal: logged as the admin, with whose portal it was
+    await logActivity({
+      actorId: u.admin.id, actorName: u.admin.name, actorRole: 'admin', portal: 'admin',
+      action, summary: `${summary} (in ${unitLabel(u.unitNumber)}'s resident portal)`,
+      propertyId: u.propertyId, target: `${unitLabel(u.unitNumber)}`,
+      details: Object.assign({}, details && typeof details === 'object' ? details : {}, { viewing_as_unit: u.unitNumber }),
+    });
+    return;
+  }
   await logActivity({
     actorId: isManager ? u.userId : null,
     actorName: isManager ? (u.me?.full_name || u.me?.name || u.me?.email) : (tenant.tenant_name || tenant.tenant_email || `${unitLabel(u.unitNumber)} resident`),
