@@ -161,7 +161,7 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
 .loading{text-align:center;padding:60px;color:var(--text3);font-size:14px;}
 #toast{position:fixed;bottom:24px;right:24px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 18px;font-size:13px;z-index:9999;transform:translateY(12px);opacity:0;transition:all .3s;max-width:320px;box-shadow:0 8px 32px rgba(15,23,42,0.1);}
 #toast.show{opacity:1;transform:translateY(0);}
-@media(max-width:900px){.tn-tabs{display:none;}.page-head{padding:20px 16px 0;}.content{padding:0 16px 60px;}.stat-grid{grid-template-columns:1fr 1fr;}.chart-grid{grid-template-columns:1fr;}.form-row{grid-template-columns:1fr;}}
+@media(max-width:900px){.page-head{padding:20px 16px 0;}.content{padding:0 16px 60px;}.stat-grid{grid-template-columns:1fr 1fr;}.chart-grid{grid-template-columns:1fr;}.form-row{grid-template-columns:1fr;}}
 /* Team roles: what each role can't do (the database enforces it too) */
 body.no-add-prop .add-prop-ctl{display:none!important;}
 body.ro-leasing #lot-save-btn,body.ro-leasing #save-rates-btn,body.ro-leasing #save-areas-btn,body.ro-leasing #save-maxstay-btn,body.ro-leasing #add-area-btn,body.ro-leasing #gp-save,body.ro-leasing .pd-edit-btn{display:none!important;}
@@ -176,6 +176,19 @@ body.ro-viewer #page-property-detail input,body.ro-viewer #page-property-detail 
 /* Payouts tab */
 .po-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start;}
 @media(max-width:900px){.po-grid{grid-template-columns:1fr;}}
+/* Phone / narrow-window menu: a menu button opens the top menu as a list under the bar */
+.mnav-toggle{display:none;align-items:center;justify-content:center;width:38px;height:38px;flex-shrink:0;margin-right:10px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;padding:0;}
+@media(max-width:900px){
+  .topnav{padding:0 14px;}
+  .mnav-toggle{display:inline-flex;}
+  .tn-logo{margin-right:auto;}
+  .tn-tabs{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;gap:0;height:auto;max-height:calc(100vh - 80px);overflow-y:auto;background:var(--surface);border-bottom:1px solid var(--border);box-shadow:0 12px 32px rgba(15,23,42,.14);padding:8px 12px 14px;}
+  body.mnav-open .tn-tabs{display:flex;}
+  .tn-tab{height:auto;width:100%;padding:12px 10px;flex-wrap:wrap;justify-content:flex-start;text-align:left;border-bottom:none;border-radius:9px;font-size:15px;}
+  .tn-tab.active{background:var(--bluelight);border-bottom-color:transparent;}
+  .tn-tab>svg:nth-of-type(2){display:none;} /* dropdown arrow */
+  .tn-dropdown{position:static;opacity:1;pointer-events:all;transform:none;box-shadow:none;border:none;background:none;min-width:0;width:100%;padding:4px 0 0 14px;}
+}
 .po-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;box-shadow:var(--shadow);}
 .po-card h3{margin:0 0 4px;font-size:17px;letter-spacing:-.02em;}
 .po-sub{color:var(--text2);font-size:13px;margin-bottom:14px;line-height:1.5;}
@@ -290,6 +303,7 @@ body.ro-viewer #page-property-detail input,body.ro-viewer #page-property-detail 
 
 <div id="app">
   <nav class="topnav">
+    <button class="mnav-toggle" type="button" aria-label="Open menu" aria-expanded="false" onclick="toggleMNav(event)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
     <a class="tn-logo" href="#" onclick="return false;"><div class="tn-logo-mark"><svg width="30" height="30" viewBox="0 0 80 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 40 L8 54 L20 54" stroke="#5a6378" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M69 40 L72 54 L60 54" stroke="#5a6378" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="40" cy="57" rx="8" ry="3" fill="#374269" opacity="0.2"/><path d="M40 4C31.163 4 24 11.163 24 20c0 11.2 16 33 16 33S56 31.2 56 20c0-8.837-7.163-16-16-16z" fill="#2859a8"/><circle cx="40" cy="20" r="10" fill="white"/><text x="40" y="25" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13" fill="#374269">P</text></svg></div><span class="tn-logo-text"><span style="color:#374269;font-weight:800;">Lot<b style="color:#2859a8;font-weight:inherit;">HQ</b></span> <span style="color:#2859a8;font-weight:600;font-size:.75em;letter-spacing:.1em;text-transform:uppercase;">Parking</span></span></a>
     <div class="tn-tabs">
       <button class="tn-tab active" onclick="showPage('dashboard',this)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Dashboard</button>
@@ -6217,7 +6231,19 @@ function exportPropertyViolations(){
   toast('Violations exported');
 }
 const PAGES=['dashboard','properties','residents','permits','property-detail','team','training'];
+// Phone / narrow-window menu
+const isNarrow=()=>window.matchMedia('(max-width:900px)').matches;
+function toggleMNav(e,open){
+  if(e) e.stopPropagation();
+  const on=typeof open==='boolean'?open:!document.body.classList.contains('mnav-open');
+  document.body.classList.toggle('mnav-open',on);
+  document.querySelector('.mnav-toggle')?.setAttribute('aria-expanded',on?'true':'false');
+}
+document.addEventListener('click',e=>{if(document.body.classList.contains('mnav-open')&&!e.target.closest('.topnav')) toggleMNav(null,false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape') toggleMNav(null,false);});
+
 function showPage(name,tabEl){
+  toggleMNav(null,false);
   PAGES.forEach(p=>{const el=document.getElementById('page-'+p);if(el)el.classList.remove('active');});
   document.getElementById('page-'+name)?.classList.add('active');
   document.querySelectorAll('.tn-tab').forEach(t=>t.classList.remove('active'));
@@ -6257,6 +6283,8 @@ async function loadTraining(force){
 }
 function toggleDD(ddId,btnId){
   const dd=document.getElementById(ddId),btn=document.getElementById(btnId);
+  // In the phone menu the sub-items are always listed; tapping the heading opens its main page
+  if(isNarrow()){dd?.querySelector('.tn-dd-item')?.click();return;}
   const open=dd.classList.contains('open');
   closeAllDD();
   if(!open){dd.classList.add('open');btn.classList.add('open');}
@@ -6284,6 +6312,7 @@ function resetAddPropertyForm(){
   document.getElementById('pp-err').classList.remove('show');
 }
 function openModal(id){
+  toggleMNav(null,false);
   if(id==='modal-add-property'){if(!_ppEditing) resetAddPropertyForm();_ppEditing=false;}
   document.getElementById(id).classList.add('open');
 }
