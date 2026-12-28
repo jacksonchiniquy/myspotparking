@@ -1,0 +1,134 @@
+# Nightly off-site backup of the LotHQ database to a private Amazon S3 bucket.
+#
+# Supabase keeps its own daily backups for 7 days (Pro plan). This is a second,
+# independent copy outside Supabase, kept longer:
+#   nightly/YYYY/MM/DD/  every night, deleted after 90 days (S3 lifecycle rule)
+#   monthly/YYYY/MM/     the 1st of each month, kept forever (moves to Glacier Deep Archive)
+#
+# What's in each backup:
+#   lothq-public.dump  all LotHQ tables, data, rules (RLS policies) and functions
+#   lothq-auth.dump    sign-in accounts (auth.users and auth.identities, data only)
+#   manifest.txt       when it ran, file sizes, and how many tables were captured
+#
+# Setup, and how to restore, are in docs/BACKUPS.md.
+#
+# Secrets (GitHub > Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL               Supabase "Session pooler" connection string, with the database password
+#   BACKUP_AWS_ACCESS_KEY_ID      AWS key that can only upload to the backup bucket
+#   BACKUP_AWS_SECRET_ACCESS_KEY
+#   BACKUP_S3_BUCKET              e.g. lothq-backups
+#   BACKUP_AWS_REGION             e.g. us-west-2
+#
+# If a run fails, GitHub emails the repository owner.
+
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: '17 9 * * *'   # 9:17 UTC = 2:17 a.m. Mountain Standard Time (3:17 a.m. in summer)
+  workflow_dispatch: {}    # "Run workflow" button for a backup on demand
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PGCONNECT_TIMEOUT: '30'
+    steps:
+      - name: Check the backup settings are filled in
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          KEY: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          SECRET: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          REGION: ${{ secrets.BACKUP_AWS_REGION }}
+        run: |
+          missing=""
+          [ -n "$DB" ]     || missing="$missing SUPABASE_DB_URL"
+          [ -n "$KEY" ]    || missing="$missing BACKUP_AWS_ACCESS_KEY_ID"
+          [ -n "$SECRET" ] || missing="$missing BACKUP_AWS_SECRET_ACCESS_KEY"
+          [ -n "$BUCKET" ] || missing="$missing BACKUP_S3_BUCKET"
+          [ -n "$REGION" ] || missing="$missing BACKUP_AWS_REGION"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub secrets:$missing (see docs/BACKUPS.md)"
+            exit 1
+          fi
+
+      - name: Install the PostgreSQL 17 backup tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17 > /dev/null
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Copy the database
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          BIN=/usr/lib/postgresql/17/bin
+          mkdir -p out
+          # LotHQ's own tables, data, rules and functions
+          "$BIN/pg_dump" "$DB" --format=custom --compress=9 --no-owner --no-privileges \
+            --schema=public --file=out/lothq-public.dump
+          # Sign-in accounts, so people keep their logins after a restore
+          "$BIN/pg_dump" "$DB" --format=custom --compress=9 --no-owner --no-privileges \
+            --data-only --table=auth.users --table=auth.identities --file=out/lothq-auth.dump
+
+      - name: Check the backup can be read
+        run: |
+          set -euo pipefail
+          BIN=/usr/lib/postgresql/17/bin
+          tables=$("$BIN/pg_restore" --list out/lothq-public.dump | grep -c ' TABLE DATA public ' || true)
+          auth=$("$BIN/pg_restore" --list out/lothq-auth.dump | grep -c ' TABLE DATA auth ' || true)
+          size_public=$(stat -c %s out/lothq-public.dump)
+          size_auth=$(stat -c %s out/lothq-auth.dump)
+          echo "LotHQ tables captured: $tables"
+          echo "Sign-in tables captured: $auth"
+          # A real backup has dozens of LotHQ tables; very few means something went wrong
+          if [ "$tables" -lt 10 ] || [ "$auth" -lt 2 ] || [ "$size_public" -lt 20000 ]; then
+            echo "::error::The backup looks incomplete (tables: $tables, sign-in tables: $auth, size: $size_public bytes). Nothing was uploaded."
+            exit 1
+          fi
+          {
+            echo "LotHQ database backup"
+            echo "Taken (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
+            echo "GitHub run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "lothq-public.dump: $size_public bytes, $tables tables"
+            echo "lothq-auth.dump: $size_auth bytes, $auth tables"
+            echo "Restore steps: docs/BACKUPS.md in the LotHQ repository"
+          } > out/manifest.txt
+          (cd out && sha256sum lothq-public.dump lothq-auth.dump > SHA256SUMS)
+
+      - name: Upload to Amazon S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_AWS_REGION }}
+          BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          day=$(date -u +%Y/%m/%d)
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          up() {  # upload-only key: plain uploads, encrypted at rest by S3
+            aws s3api put-object --bucket "$BUCKET" --key "$1" --body "$2" \
+              --server-side-encryption AES256 --checksum-algorithm SHA256 > /dev/null
+          }
+          for f in lothq-public.dump lothq-auth.dump manifest.txt SHA256SUMS; do
+            up "nightly/$day/$stamp/$f" "out/$f"
+          done
+          if [ "$(date -u +%d)" = "01" ]; then
+            for f in lothq-public.dump lothq-auth.dump manifest.txt SHA256SUMS; do
+              up "monthly/$(date -u +%Y/%m)/$stamp/$f" "out/$f"
+            done
+            echo "Also saved as this month's permanent copy."
+          fi
+          echo "Uploaded to s3://$BUCKET/nightly/$day/$stamp/"
