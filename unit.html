@@ -492,6 +492,7 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
 <div id="toast"></div>
 
 <script src="terms-box.js"></script>
+<script src="view-as-bar.js"></script>
 <script>
 // Everything goes through the private unit service (unit-api) and property search.
 
@@ -641,6 +642,18 @@ async function afterSpotPayment(){
 
 // ── BOOT ──
 async function boot(){
+  // LotHQ admin "Open as": the manager portal hands over a short admin session in the address
+  const vm=location.hash.match(/^#viewas=(.+)$/);
+  if(vm){
+    history.replaceState(null,'',location.pathname); // keep the session out of the address bar and history
+    try{
+      const v=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(vm[1])))));
+      if(v&&v.token){
+        session={token:v.token,propertyId:v.propertyId,unitNumber:v.unitNumber,propertyName:v.propertyName,word:v.word||'Unit',admin:true};
+        sessionStorage.setItem('unit_session',JSON.stringify(session));
+      }
+    }catch(e){}
+  }
   const saved=sessionStorage.getItem('unit_session');
   if(saved){
     try{
@@ -761,8 +774,10 @@ async function doLogin(){
 }
 
 function signOut(){
+  const wasAdmin=session&&session.admin;
   session=null;
   sessionStorage.removeItem('unit_session');
+  if(wasAdmin){ViewAsBar.exit();return;} // admin "Open as": close the tab
   document.getElementById('app').style.display='none';
   document.getElementById('gate').style.display='flex';
   document.getElementById('gate-pass').value='';
@@ -773,10 +788,12 @@ function signOut(){
 }
 
 // Remember the unit's language for its emails (and follow changes)
-function saveUnitLang(){ if(session&&session.token&&window.LotHQLang) api('setLang',{lang:LotHQLang.code}); }
+function saveUnitLang(){ if(session&&session.token&&!session.admin&&window.LotHQLang) api('setLang',{lang:LotHQLang.code}); }
 if(window.LotHQLang) LotHQLang.onChange(()=>{ saveUnitLang(); if(session&&session.token&&typeof loadGuests==='function') try{loadGuests();}catch(e){} });
 async function showApp(){
-  setTimeout(saveUnitLang,1500);
+  if(session&&session.admin){
+    ViewAsBar.show({who:(session.word||'Unit')+' '+session.unitNumber,detail:session.propertyName||'',onExit:signOut});
+  }else setTimeout(saveUnitLang,1500);
   document.getElementById('gate').style.display='none';
   document.getElementById('app').style.display='block';
   document.getElementById('unit-badge').textContent=(session.word||'Unit')+' '+session.unitNumber;
@@ -802,7 +819,8 @@ async function loadUnitData(){
   unitSlots=r.slots||[];
   unitPermits=r.unitPermits||{};
   myVehicles=r.vehicles||[];
-  unitTerms=r.terms||null;
+  // Admin "Open as": no terms checkbox; agreeing to the Parking Terms stays with the resident
+  unitTerms=session&&session.admin?null:(r.terms||null);
   session.tenantEmail=r.tenantEmail||'';
   session.propertyName=r.propertyName||session.propertyName;
 
