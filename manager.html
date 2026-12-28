@@ -1916,12 +1916,23 @@ function exitViewAs(){ViewAsBar.exit();}
 // While viewing as a manager: open one of their units' resident portal (unit login)
 async function openUnitAsAdmin(propertyId,unitNumber){
   const w=window.open('about:blank','_blank'); // open now so the browser doesn't block it
-  const {data:{session}}=await sb.auth.getSession();
+  // Use a fresh admin sign-in token: a tab left open a while can hold one that has expired
+  const token=async(force)=>{
+    let {data:{session}}=await sb.auth.getSession();
+    if(force||!session||(session.expires_at&&session.expires_at*1000<Date.now()+60000)){
+      const {data}=await sb.auth.refreshSession().catch(()=>({data:{}}));
+      if(data&&data.session) session=data.session;
+    }
+    return session?.access_token||'';
+  };
+  const call=async(force)=>fetch('/.netlify/functions/unit-api',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(await token(force))},
+    body:JSON.stringify({action:'adminOpenUnit',propertyId,unitNumber})});
   let r={};
   try{
-    const res=await fetch('/.netlify/functions/unit-api',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session?.access_token||'')},
-      body:JSON.stringify({action:'adminOpenUnit',propertyId,unitNumber})});
+    let res=await call(false);
+    if(res.status===401) res=await call(true); // token turned down: renew it once and try again
     r=await res.json().catch(()=>({}));if(!res.ok&&!r.error) r.error='Something went wrong. Please try again.';
+    if(res.status===401) r.error='Your admin sign-in has expired. Sign in to the admin portal again, then reopen this manager.';
   }catch(e){r={error:'Could not reach the server. Check your connection.'};}
   if(r.error){if(w) w.close();toast(r.error);return;}
   const pass=btoa(unescape(encodeURIComponent(JSON.stringify({token:r.token,propertyId,unitNumber:r.unitNumber,propertyName:r.propertyName,word:propWord(allProperties.find(p=>p.id===propertyId))}))));
