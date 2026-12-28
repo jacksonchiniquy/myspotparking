@@ -189,10 +189,34 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
 .toggle input:disabled+.toggle-slider{opacity:.4;cursor:not-allowed;}
 .modal-section-label{font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--text3);margin:16px 0 8px;}
 
+/* Menu button and backdrop: only used on phones and narrow windows */
+.nav-toggle{display:none;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;padding:0;}
+.nav-toggle svg{display:block;}
+.nav-scrim{display:none;}
+.main{min-width:0;} /* lets wide tables scroll inside their box instead of widening the page */
+.dash-two{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+.dash-two>div{min-width:0;}
+.pill-warn{background:rgba(217,119,6,.12);color:var(--amber2);border:1px solid rgba(217,119,6,.3);}
+
 @media(max-width:900px){
-  .sidebar{display:none;}
-  .stat-grid{grid-template-columns:1fr 1fr 1fr;}
-  .content{padding:16px;}
+  /* Side menu slides in over the page from the menu button */
+  .sidebar{position:fixed;top:0;left:0;bottom:0;z-index:950;width:260px;max-width:85vw;height:100%;transform:translateX(-105%);transition:transform .22s ease;box-shadow:0 0 40px rgba(0,0,0,.45);}
+  body.nav-open .sidebar{transform:none;}
+  .nav-scrim{position:fixed;inset:0;z-index:940;background:rgba(0,0,0,.5);}
+  body.nav-open .nav-scrim{display:block;}
+  .nav-toggle{display:inline-flex;}
+  /* Top bar: menu, title and Refresh on one row; search full width below */
+  .topbar{height:auto;flex-wrap:wrap;padding:10px 14px;gap:10px;}
+  .topbar-right{display:contents;}
+  .topbar-right .btn{margin-left:auto;}
+  .search-input{order:3;width:100%;font-size:16px;} /* 16px stops iPhone zooming in on tap */
+  .stat-grid{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:22px;}
+  .dash-two{grid-template-columns:1fr;gap:22px;}
+  .content{padding:16px 14px 60px;}
+  /* Wide tables scroll sideways inside their own box */
+  .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .tbl th{white-space:nowrap;}
+  .section-head{flex-wrap:wrap;gap:8px;}
 }
 </style>
 </head>
@@ -219,7 +243,8 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
 <div id="app" style="display:none;flex:1;overflow:hidden;display:flex;flex-direction:row;height:100vh;">
 
   <!-- SIDEBAR -->
-  <aside class="sidebar">
+  <div class="nav-scrim" onclick="toggleNav(false)"></div>
+  <aside class="sidebar" id="admin-sidebar">
     <div class="sb-logo">
       <div class="sb-logo-mark"><svg width="16" height="16" viewBox="0 0 80 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11 40 L8 54 L20 54" stroke="rgba(255,255,255,0.5)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M69 40 L72 54 L60 54" stroke="rgba(255,255,255,0.5)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="40" cy="57" rx="8" ry="3" fill="rgba(255,255,255,0.2)"/><path d="M40 4C31.163 4 24 11.163 24 20c0 11.2 16 33 16 33S56 31.2 56 20c0-8.837-7.163-16-16-16z" fill="white"/><circle cx="40" cy="20" r="10" fill="#2859a8"/><text x="40" y="25" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13" fill="white">P</text></svg></div>
       <span class="sb-logo-text">LotHQ Admin</span>
@@ -251,6 +276,7 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
   <!-- MAIN -->
   <main class="main">
     <div class="topbar">
+      <button class="nav-toggle" type="button" aria-label="Open menu" aria-controls="admin-sidebar" aria-expanded="false" onclick="toggleNav()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
       <div class="topbar-title" id="topbar-title">Dashboard</div>
       <div class="topbar-right">
         <input class="search-input" type="text" placeholder="Search everything..." id="global-search" oninput="globalSearch(this.value)">
@@ -272,7 +298,7 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
         </div>
 
         <!-- Recent activity -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+        <div class="dash-two">
           <div>
             <div class="section-head"><div class="section-title">Recent Permits</div><button class="btn btn-ghost btn-sm" onclick="showPanel('permits',document.getElementById('sb-permits'))">View All →</button></div>
             <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Plate</th><th>Manager</th><th>Status</th></tr></thead><tbody id="dash-permits"></tbody></table></div>
@@ -1061,8 +1087,24 @@ function renderDashboard(){
   // Recent violations
   const vbody=document.getElementById('dash-violations');
   vbody.innerHTML=allViolations.slice(0,8).map(v=>`
-    <tr><td><strong style="font-family:'JetBrains Mono',monospace;font-size:12px;">${v.plate}</strong></td><td style="font-size:12px;color:var(--text2)">${(v.reason||'—').slice(0,28)}</td><td><span class="pill ${v.status==='Open'?'pill-revoked':'pill-active'}">${v.status}</span></td></tr>
+    <tr><td><strong style="font-family:'JetBrains Mono',monospace;font-size:12px;">${v.plate}</strong></td><td style="font-size:12px;color:var(--text2)" title="${String(v.reason||'').replace(/"/g,'&quot;')}">${shortReason(v.reason)}</td><td><span class="pill ${violationPill(v.status)}">${v.status}</span></td></tr>
   `).join('')||'<tr><td colspan="3" class="loading">No violations</td></tr>';
+}
+
+// Violation status colours: open = red, needs a look (e.g. plate mismatch) = amber, done = green
+function violationPill(status){
+  const t=String(status||'').toLowerCase();
+  if(t==='open') return 'pill-revoked';
+  if(/mismatch|review|pending|disput/.test(t)) return 'pill-warn';
+  return 'pill-active';
+}
+// Shortens a reason at a word, with "…", instead of cutting mid-word
+function shortReason(r){
+  const t=String(r||'').trim();if(!t) return '—';
+  const esc=x=>x.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  if(t.length<=40) return esc(t);
+  const cut=t.slice(0,40);const sp=cut.lastIndexOf(' ');
+  return esc((sp>20?cut.slice(0,sp):cut).replace(/[\s,.:;]+$/,''))+'…';
 }
 
 function renderManagers(data){
@@ -1876,7 +1918,16 @@ function propMgrId(propId){
 
 const PANELS=['activity','dashboard','managers','properties','terms','permits','residents','violations','plans','staff'];
 const PANEL_TITLES={languages:'Languages',activity:'Activity',dashboard:'Dashboard',managers:'Managers',properties:'Properties',terms:'Parking Terms',permits:'Permits',residents:'Residents / Holders',violations:'Violations',plans:'Plans & Features',staff:'Staff Access'};
+// Phone / narrow-window menu
+function toggleNav(open){
+  const on=typeof open==='boolean'?open:!document.body.classList.contains('nav-open');
+  document.body.classList.toggle('nav-open',on);
+  document.querySelector('.nav-toggle')?.setAttribute('aria-expanded',on?'true':'false');
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape') toggleNav(false);});
+
 function showPanel(name,el){
+  toggleNav(false);
   PANELS.forEach(p=>document.getElementById('panel-'+p)?.classList.remove('active'));
   document.getElementById('panel-'+name)?.classList.add('active');
   document.querySelectorAll('.sb-item').forEach(s=>s.classList.remove('active'));
