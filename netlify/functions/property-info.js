@@ -57,6 +57,13 @@ async function details(id) {
   const rates = Array.isArray(p.transient_rates) ? p.transient_rates : [];
   const payToPark = feats.pay_to_park !== false && !!p.park_code && rates.length > 0;
 
+  // Guest passes: on for the property and at least one active pass type set up
+  let guestPasses = false;
+  if (p.guest_passes_enabled) {
+    const types = await sb(`guest_pass_types?property_id=eq.${p.id}&active=eq.true&select=id&limit=1`).catch(() => []);
+    guestPasses = Array.isArray(types) && types.length > 0;
+  }
+
   // Who enforces parking here
   let companies = [];
   try {
@@ -81,7 +88,7 @@ async function details(id) {
     login,
     payToPark,
     parkCode: payToPark ? p.park_code : null,
-    guestPasses: !!p.guest_passes_enabled,
+    guestPasses,
     towContact: String(p.info_tow_contact || '').trim(),
     enforcement: companies,
     terms,
