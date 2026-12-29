@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="violations-pager.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
 :root{
   --bg:#0d1117;--surface:#161b22;--surface2:#21262d;--surface3:#30363d;
@@ -196,6 +197,15 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
 .main{min-width:0;} /* lets wide tables scroll inside their box instead of widening the page */
 .dash-two{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
 .dash-two>div{min-width:0;}
+.sign-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;}
+.sign-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:12px;}
+.sign-card h3{font-size:15px;font-weight:600;margin:0;}
+.sign-card p{font-size:12.5px;color:var(--text2);margin:0;line-height:1.5;}
+.sign-qr{background:#fff;border-radius:10px;padding:14px;display:flex;justify-content:center;}
+.sign-qr svg{width:100%;max-width:240px;height:auto;display:block;}
+.sign-btns{display:flex;gap:8px;flex-wrap:wrap;}
+.sign-style{display:flex;gap:6px;flex-wrap:wrap;}
+.sign-style .btn.on{background:var(--accent,#2f81f7);color:#fff;border-color:transparent;}
 .pill-warn{background:rgba(217,119,6,.12);color:var(--amber2);border:1px solid rgba(217,119,6,.3);}
 
 @media(max-width:900px){
@@ -266,6 +276,7 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
       <button class="sb-item" id="sb-plans" onclick="showPanel('plans',this)">Plans & Features</button>
       <div class="sb-section">Admin</div>
       <button class="sb-item" id="sb-staff" onclick="showPanel('staff',this)">Staff Access</button>
+      <button class="sb-item" id="sb-signs" onclick="showPanel('signs',this);renderSigns()">Signs &amp; QR Codes</button>
     </nav>
     <div class="sb-footer">
       <div class="sb-user" id="sb-user-name">Loading...</div>
@@ -513,6 +524,18 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
       </div>
 
       <!-- STAFF -->
+      <div id="panel-signs" class="panel">
+        <div class="section-head"><div><div class="section-title">Signs &amp; QR Codes</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:2px;max-width:760px;">One QR code per sign type, the same at every property. Download a PNG for documents and Canva, or an SVG for the sign shop (stays sharp at any size).</div></div>
+          <div class="sign-style" role="group" aria-label="QR code style">
+            <button class="btn btn-ghost btn-sm" data-style="branded" onclick="setSignStyle('branded')">LotHQ blue + logo</button>
+            <button class="btn btn-ghost btn-sm" data-style="plain" onclick="setSignStyle('plain')">Plain black</button>
+          </div>
+        </div>
+        <div class="sign-grid" id="sign-grid"></div>
+        <div style="font-size:12px;color:var(--text2);margin-top:14px;line-height:1.6;max-width:760px;">A single property's info link is in its <b>Edit</b> window (Properties). Per-property Pay to Park stickers are in that property's manager portal, on the Pay to Park tab.</div>
+      </div>
+
       <div id="panel-staff" class="panel">
         <div class="section-head">
           <div class="section-title">Admin Staff Access</div>
@@ -1097,6 +1120,54 @@ function renderDashboard(){
   vbody.innerHTML=allViolations.slice(0,8).map(v=>`
     <tr><td><strong style="font-family:'JetBrains Mono',monospace;font-size:12px;">${v.plate}</strong></td><td style="font-size:12px;color:var(--text2)" title="${String(v.reason||'').replace(/"/g,'&quot;')}">${shortReason(v.reason)}</td><td><span class="pill ${violationPill(v.status)}">${v.status}</span></td></tr>
   `).join('')||'<tr><td colspan="3" class="loading">No violations</td></tr>';
+}
+
+// ── SIGNS & QR CODES ─────────────────────────────────────────────
+// One code per sign type, the same at every property (bulk-ordered signs).
+const SIGN_CODES=[
+  {key:'info',url:'https://lothq.com/info',label:'lothq.com/info',title:'Property info',
+   desc:'For resident-parking entrances. Opens the info page: search the property, see its rules, sign in, Pay to Park, guest codes, towed contact.'},
+  {key:'park',url:'https://lothq.com/park',label:'lothq.com/park',title:'Pay to Park',
+   desc:'For Pay to Park signs. Drivers type the property code from the sticker (or a guest code) and pay. No app or account.'},
+];
+let signStyle=(()=>{try{return localStorage.getItem('lothq-sign-style')||'branded';}catch(e){return 'branded';}})();
+function setSignStyle(st){signStyle=st;try{localStorage.setItem('lothq-sign-style',st);}catch(e){}renderSigns();}
+// The QR code as a standalone SVG: quiet zone, optional LotHQ pin in the middle, address printed under it
+function signSVG(code,style){
+  if(typeof qrcode!=='function') return '';
+  const q=qrcode(0,'H');q.addData(code.url);q.make(); // 'H' = 30% error correction, room for the logo
+  const n=q.getModuleCount(),pad=4,size=n+pad*2,textH=7,ink=style==='branded'?'#2859a8':'#000000';
+  let d='';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++) if(q.isDark(r,c)) d+=`M${c+pad} ${r+pad}h1v1h-1z`;
+  let logo='';
+  if(style==='branded'){
+    const box=Math.round(n*0.22),x=(size-box)/2,y=(size-box)/2,k=box/64;
+    logo=`<rect x="${x-0.6}" y="${y-0.6}" width="${box+1.2}" height="${box+1.2}" rx="1" fill="#ffffff"/>`+
+      `<g transform="translate(${x} ${y}) scale(${k})"><path d="M32 4C23.163 4 16 11.163 16 20c0 11.2 16 33 16 33S48 31.2 48 20c0-8.837-7.163-16-16-16z" fill="#2859a8"/><circle cx="32" cy="20" r="10" fill="#ffffff"/><text x="32" y="25" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13" fill="#374269">P</text><path d="M6 40 L3 56 L16 56 M58 40 L61 56 L48 56" stroke="#5a6378" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size+textH-pad+1}" shape-rendering="crispEdges" role="img" aria-label="QR code for ${code.label}">`+
+    `<rect width="${size}" height="${size+textH-pad+1}" fill="#ffffff"/><path d="${d}" fill="${ink}"/>${logo}`+
+    `<text x="${size/2}" y="${size+textH-pad-1.6}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="${(size*0.085).toFixed(2)}" fill="${style==='branded'?'#374269':'#000000'}" shape-rendering="geometricPrecision">${code.label}</text></svg>`;
+}
+function renderSigns(){
+  document.querySelectorAll('.sign-style .btn').forEach(b=>b.classList.toggle('on',b.dataset.style===signStyle));
+  const grid=document.getElementById('sign-grid');if(!grid) return;
+  if(typeof qrcode!=='function'){grid.innerHTML='<div style="color:var(--text2);font-size:13px;">The QR code tool didn\'t load. Check your connection and reload the page.</div>';return;}
+  grid.innerHTML=SIGN_CODES.map(c=>`<div class="sign-card"><div><h3>${c.title}</h3><p style="margin-top:4px;">${c.desc}</p></div>
+    <div class="sign-qr">${signSVG(c,signStyle)}</div>
+    <div class="sign-btns"><button class="btn btn-primary btn-sm" onclick="downloadSign('${c.key}','png')">Download PNG</button><button class="btn btn-ghost btn-sm" onclick="downloadSign('${c.key}','svg')">Download SVG (sign shop)</button></div></div>`).join('');
+}
+function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+function downloadSign(key,kind){
+  const code=SIGN_CODES.find(c=>c.key===key);if(!code) return;
+  const svg=signSVG(code,signStyle),name=`lothq-${key}-qr-${signStyle}`;
+  if(kind==='svg') return saveBlob(new Blob([svg],{type:'image/svg+xml'}),name+'.svg');
+  // PNG: draw the SVG onto a large canvas (2400px wide) so it prints sharp
+  const img=new Image();
+  img.onload=()=>{const W=2400,H=Math.round(W*img.height/img.width),cv=document.createElement('canvas');cv.width=W;cv.height=H;
+    const ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(img,0,0,W,H);cv.toBlob(b=>b&&saveBlob(b,name+'.png'),'image/png');};
+  img.onerror=()=>toast('Couldn\'t make the PNG. Try the SVG instead.');
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }
 
 // Violation status colours: open = red, needs a look (e.g. plate mismatch) = amber, done = green
@@ -1930,8 +2001,8 @@ function propMgrId(propId){
   return allProperties.find(p=>p.id===propId)?.manager_id||null;
 }
 
-const PANELS=['activity','dashboard','managers','properties','terms','permits','residents','violations','plans','staff'];
-const PANEL_TITLES={languages:'Languages',activity:'Activity',dashboard:'Dashboard',managers:'Managers',properties:'Properties',terms:'Parking Terms',permits:'Permits',residents:'Residents / Holders',violations:'Violations',plans:'Plans & Features',staff:'Staff Access'};
+const PANELS=['activity','dashboard','managers','properties','terms','permits','residents','violations','plans','staff','signs'];
+const PANEL_TITLES={signs:'Signs & QR Codes',languages:'Languages',activity:'Activity',dashboard:'Dashboard',managers:'Managers',properties:'Properties',terms:'Parking Terms',permits:'Permits',residents:'Residents / Holders',violations:'Violations',plans:'Plans & Features',staff:'Staff Access'};
 // Phone / narrow-window menu
 function toggleNav(open){
   const on=typeof open==='boolean'?open:!document.body.classList.contains('nav-open');
