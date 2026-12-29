@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Parking info — LotHQ</title>
+<meta name="description" content="Find a property's parking rules, resident permits, Pay to Park and guest parking. No app needed.">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#1B6FFF;--ink:#0B1220;--slate:#5A6A85;--slate2:#6B7A90;--off:#F7F8FA;--border:rgba(11,18,32,0.09);--green:#0f8a55;--red:#d93636;--amber:#b45309;}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--off);color:var(--ink);font-family:'Inter',sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased;}
+.page-wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 16px 60px;}
+.pay-header{display:flex;align-items:center;gap:10px;margin-bottom:28px;padding-top:8px;text-decoration:none;}
+.pay-brand{font-family:'Sora',sans-serif;font-size:17px;font-weight:700;letter-spacing:-0.025em;line-height:1.1;}
+.card{background:#fff;border:1px solid var(--border);border-radius:20px;width:100%;max-width:520px;padding:26px 22px;box-shadow:0 4px 24px rgba(11,18,32,0.07);margin-bottom:16px;}
+h1{font-family:'Sora',sans-serif;font-size:24px;font-weight:800;letter-spacing:-0.03em;margin-bottom:6px;line-height:1.2;}
+h2{font-family:'Sora',sans-serif;font-size:16px;font-weight:700;letter-spacing:-0.01em;margin-bottom:10px;}
+.sub{font-size:14px;color:var(--slate);line-height:1.55;}
+.form-input{width:100%;background:var(--off);border:1.5px solid var(--border);color:var(--ink);padding:14px;border-radius:12px;font-family:'Inter',sans-serif;font-size:16px;outline:none;margin-top:18px;}
+.form-input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,111,255,0.1);background:#fff;}
+.results{margin-top:10px;display:flex;flex-direction:column;gap:6px;}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer;font-family:inherit;color:inherit;}
+.opt:hover,.opt:focus{border-color:var(--blue);background:#f4f8ff;outline:none;}
+.opt b{font-size:15px;}
+.opt span{font-size:12.5px;color:var(--slate);}
+.hint{font-size:13px;color:var(--slate2);margin-top:12px;line-height:1.5;}
+.kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1e4fae;background:#eef4ff;border:1px solid #d5e3fb;border-radius:999px;padding:5px 11px;margin:12px 6px 0 0;}
+.warn{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-top:16px;}
+.actions{display:flex;flex-direction:column;gap:10px;}
+.act{display:flex;align-items:center;gap:14px;text-decoration:none;color:var(--ink);border:1px solid var(--border);border-radius:14px;padding:14px;background:#fff;}
+.act:hover{border-color:var(--blue);background:#f8fbff;}
+.act-ic{width:40px;height:40px;border-radius:11px;background:#eef4ff;color:var(--blue);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.act-t{font-weight:700;font-size:15px;}
+.act-s{font-size:12.5px;color:var(--slate);margin-top:2px;line-height:1.4;}
+.act-go{margin-left:auto;color:var(--slate2);flex-shrink:0;}
+.plain{font-size:14px;color:var(--slate);line-height:1.55;}
+.rules{font-size:14px;line-height:1.6;color:#253047;white-space:pre-line;}
+details{margin-top:12px;}
+summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--blue);}
+.terms-body{font-size:13px;line-height:1.6;color:var(--slate);white-space:pre-line;margin-top:10px;max-height:340px;overflow:auto;border-top:1px solid var(--border);padding-top:10px;}
+.tow{font-size:15px;line-height:1.55;}
+.tow b{display:block;font-size:16px;}
+.back{background:none;border:none;color:var(--blue);font-weight:600;font-size:14px;cursor:pointer;padding:0;margin-bottom:14px;font-family:inherit;}
+.foot{font-size:12px;color:var(--slate2);text-align:center;margin-top:8px;line-height:1.6;}
+.foot a{color:var(--slate);}
+.err{color:var(--red);font-size:14px;margin-top:12px;}
+[hidden]{display:none !important;}
+</style>
+</head>
+<body>
+<div class="page-wrap">
+  <a class="pay-header" href="/">
+    <svg width="36" height="38" viewBox="0 0 80 64" fill="none" aria-hidden="true"><path d="M11 40 L8 54 L20 54" stroke="#5a6378" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M69 40 L72 54 L60 54" stroke="#5a6378" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 4C31.163 4 24 11.163 24 20c0 11.2 16 33 16 33S56 31.2 56 20c0-8.837-7.163-16-16-16z" fill="#2859a8"/><circle cx="40" cy="20" r="10" fill="white"/><text x="40" y="25" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13" fill="#374269">P</text></svg>
+    <span class="pay-brand"><span style="color:#374269;font-weight:800;display:block;">Lot<b style="color:#2859a8;font-weight:inherit;">HQ</b></span><span style="color:#2859a8;font-weight:600;font-size:.75em;letter-spacing:.12em;text-transform:uppercase;">— PARKING —</span></span>
+  </a>
+
+  <!-- Search -->
+  <section class="card" id="search-card">
+    <h1>Parking info</h1>
+    <p class="sub">Find a property to see its parking rules, register a vehicle, pay to park, or use a guest code.</p>
+    <input class="form-input" id="q" type="search" placeholder="Property name or address" autocomplete="off" aria-label="Property name or address">
+    <div class="results" id="results" role="list"></div>
+    <p class="hint" id="hint">Start typing the property's name or street address.</p>
+  </section>
+
+  <!-- One property -->
+  <div id="prop" hidden style="width:100%;max-width:520px;">
+    <button class="back" id="back" type="button">&larr; Search another property</button>
+    <section class="card">
+      <h1 id="p-name"></h1>
+      <p class="sub" id="p-addr"></p>
+      <div id="p-kinds"></div>
+      <div class="warn" id="p-warn"></div>
+    </section>
+    <section class="card" id="p-actions-card">
+      <h2>What do you need?</h2>
+      <div class="actions" id="p-actions"></div>
+    </section>
+    <section class="card" id="p-rules-card">
+      <h2>Parking rules</h2>
+      <div class="rules" id="p-rules"></div>
+      <details id="p-terms-wrap"><summary>Read the full Parking Terms</summary><div class="terms-body" id="p-terms"></div></details>
+    </section>
+    <section class="card">
+      <h2>Towed or booted?</h2>
+      <div class="tow" id="p-tow"></div>
+    </section>
+  </div>
+
+  <p class="err" id="err" hidden></p>
+  <p class="foot">Powered by <a href="/">LotHQ</a> · Digital permitting and space management · <a href="/help">Help</a></p>
+</div>
+
+<script>
+const API='/.netlify/functions/property-info';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function call(body){
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||'Something went wrong. Please try again.');
+  return j;
+}
+function showErr(m){const e=$('err');e.textContent=m||'';e.hidden=!m;}
+
+// ── Search ──
+let timer=null,seq=0;
+$('q').addEventListener('input',()=>{
+  clearTimeout(timer);
+  const q=$('q').value.trim();
+  if(q.length<2){$('results').innerHTML='';$('hint').textContent='Start typing the property\'s name or street address.';$('hint').hidden=false;return;}
+  timer=setTimeout(()=>search(q),250);
+});
+async function search(q){
+  const my=++seq;
+  try{
+    const {results}=await call({q});
+    if(my!==seq) return;
+    $('results').innerHTML=(results||[]).map(p=>`<button class="opt" type="button" role="listitem" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><span>${esc(p.place||'')}</span></button>`).join('');
+    $('hint').hidden=!!(results&&results.length);
+    $('hint').textContent='No properties found. Check the spelling, or look for the property name on the parking sign.';
+    showErr('');
+  }catch(e){if(my===seq) showErr(e.message);}
+}
+$('results').addEventListener('click',e=>{const b=e.target.closest('.opt');if(b) open(b.dataset.id,true);});
+
+// ── One property ──
+const ICONS={
+  resident:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/></svg>',
+  pay:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+  guest:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8"/><rect x="2" y="7" width="20" height="5" rx="1"/><path d="M12 21V7"/><path d="M12 7c-2-4-6-4-6-1s6 1 6 1 6 2 6-1-4-3-6 1z"/></svg>',
+  go:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+};
+const act=(href,icon,title,sub)=>`<a class="act" href="${esc(href)}"><span class="act-ic">${ICONS[icon]}</span><span><div class="act-t">${esc(title)}</div><div class="act-s">${esc(sub)}</div></span><span class="act-go">${ICONS.go}</span></a>`;
+
+async function open(id,push){
+  showErr('');
+  let p;
+  try{({property:p}=await call({id}));}
+  catch(e){showErr(e.message==='Property not found.'?'We couldn\'t find that property. Search for it by name or address.':e.message);showSearch(false);return;}
+  if(push) history.pushState({id},'',`/info?p=${encodeURIComponent(id)}`);
+  document.title=`Parking at ${p.name} — LotHQ`;
+  $('p-name').textContent=`Parking at ${p.name}`;
+  $('p-addr').textContent=p.address||p.place||'';
+
+  // What kind of parking this is
+  const kinds=[];
+  if(p.login!=='none'||!p.payToPark) kinds.push('Resident permits');
+  if(p.payToPark) kinds.push('Pay to Park');
+  if(p.guestPasses) kinds.push('Guest passes');
+  $('p-kinds').innerHTML=kinds.map(k=>`<span class="kind">${esc(k)}</span>`).join('');
+  $('p-warn').textContent=p.payToPark
+    ?'Park only with a valid resident permit, guest pass or paid Pay to Park session. Vehicles without one may be ticketed, booted or towed.'
+    :'Resident permit parking only. Vehicles without a valid permit or guest pass may be ticketed, booted or towed.';
+
+  // What visitors can do here
+  const word=(p.word||'Unit').toLowerCase();
+  const acts=[];
+  if(p.login==='unit') acts.push(act(`/unit.html?property=${encodeURIComponent(p.id)}`,'resident','I live or work here','Sign in with your '+word+' number to register a vehicle or check your permit'));
+  else if(p.login==='email') acts.push(act(`/login.html?property=${encodeURIComponent(p.id)}`,'resident','I live or work here','Sign in or create your LotHQ Login to register a vehicle or check your permit'));
+  if(p.payToPark) acts.push(act(`/pay.html?lot=${encodeURIComponent(p.id)}`,'pay','Pay to Park','Visiting? Pay for parking by the hour or day. No app or account needed'));
+  if(p.guestPasses) acts.push(act('/park','guest','I have a guest code','A resident sent you a code that starts with G. Enter it to register your vehicle'));
+  $('p-actions').innerHTML=acts.join('')||'';
+  $('p-actions-card').hidden=!acts.length&&p.login!=='none';
+  if(p.login==='none') $('p-actions').insertAdjacentHTML('beforeend','<p class="plain">Parking permits at this property are handled by the property office. Please contact the property manager.</p>');
+
+  // Rules
+  const t=p.terms;
+  $('p-rules').textContent=t&&t.rules?t.rules:'Park only in marked spaces, and display or register a valid permit or pass. Contact the property manager with questions.';
+  $('p-terms').textContent=t&&t.body?t.body:'';
+  $('p-terms-wrap').hidden=!(t&&t.body);
+
+  // Phone numbers become tap-to-call links
+  const telLinks=h=>h.replace(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/g,m=>`<a href="tel:${m.replace(/[^\d+]/g,'')}" style="color:var(--blue);">${m}</a>`);
+  // Towed or booted
+  const who=p.towContact||(p.enforcement&&p.enforcement.length?p.enforcement.join(' or '):'');
+  $('p-tow').innerHTML=who
+    ?`<p class="plain" style="margin-bottom:8px;">Parking here is enforced by:</p><b>${telLinks(esc(who))}</b>`
+    :'<p class="plain">Contact the property manager to find out who to call.</p>';
+
+  $('search-card').hidden=true;$('prop').hidden=false;window.scrollTo(0,0);
+}
+function showSearch(push){
+  if(push) history.pushState({},'','/info');
+  document.title='Parking info — LotHQ';
+  $('prop').hidden=true;$('search-card').hidden=false;$('q').focus();
+}
+$('back').addEventListener('click',()=>showSearch(true));
+window.addEventListener('popstate',()=>{const id=new URLSearchParams(location.search).get('p');id?open(id,false):showSearch(false);});
+
+// A sticker link (lothq.com/info?p=…) opens the property straight away
+const start=new URLSearchParams(location.search).get('p');
+if(start) open(start,false); else $('q').focus();
+</script>
+</body>
+</html>
