@@ -11,6 +11,12 @@ from = "/park"
 to = "/park.html"
 status = 200
 
+# Public property info page, printed on resident parking signs (lothq.com/info)
+[[redirects]]
+from = "/info"
+to = "/info.html"
+status = 200
+
 # LotHQ Login (residents, tenants, employees)
 [[redirects]]
 from = "/login"

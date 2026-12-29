@@ -579,6 +579,14 @@ body{background:var(--bg);color:var(--text);font-family:'Bricolage Grotesque',sa
       <div style="grid-column:1/-1;" id="pe-feat-wrap"><div class="form-label">Features</div>
         <div id="pe-feats" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;"></div>
         <div style="font-size:11.5px;color:var(--text3);margin-top:5px;">Permits are always on. Turning a feature off hides it from the property's managers and turns it off for residents and drivers too. Nothing is deleted.</div></div>
+      <div style="grid-column:1/-1;" id="pe-info-wrap"><div class="form-label">Public info page (lothq.com/info)</div>
+        <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px;"><input type="checkbox" id="pe-info-public"> Show this property in the lothq.com/info search</label>
+          <div style="font-size:11.5px;color:var(--text3);margin:6px 0 10px;line-height:1.5;">Off: it doesn't appear in the search, but its own link still works: <span id="pe-info-link" style="color:var(--text2);word-break:break-all;"></span></div>
+          <div class="form-label" style="margin-top:4px;">Towed or booted? contact</div>
+          <input class="form-input" id="pe-info-tow" maxlength="200" placeholder="e.g. Lone Star Towing · (801) 555-0100 · 123 Main St, Provo">
+          <div style="font-size:11.5px;color:var(--text3);margin-top:5px;">Shown on the info page. Leave empty to show the enforcement company's name only.</div>
+        </div></div>
       <div style="grid-column:1/-1;"><div class="form-label">Main manager *</div><select class="form-input" id="pe-mgr"></select>
         <div style="font-size:11.5px;color:var(--text3);margin-top:5px;" id="pe-mgr-note">The account this property belongs to. Changing it keeps the old main manager on the team as Manager.</div></div>
     </div>
@@ -2187,6 +2195,9 @@ function openPropEdit(id,prefill){
   const v=(f,x)=>document.getElementById(f).value=x??'';
   v('pe-name',p.name);v('pe-addr',p.address);v('pe-spots',p.total_spots);v('pe-units',p.units);v('pe-zones',p.zones);v('pe-rate',p.monthly_rate);v('pe-word',p.space_word);document.getElementById('pe-tz').value=p.timezone||'America/Denver';
   document.getElementById('pe-type').value=p.property_type==='self'?'self':'linked';
+  document.getElementById('pe-info-public').checked=!!p.info_public;
+  document.getElementById('pe-info-tow').value=p.info_tow_contact||'';
+  document.getElementById('pe-info-link').textContent=id?location.origin+'/info?p='+id:'(available after the property is created)';
   const mgrs=[...allManagers].sort((a,b)=>String(a.full_name||a.email).localeCompare(String(b.full_name||b.email)));
   document.getElementById('pe-mgr').innerHTML=(id?'':'<option value="">Choose a manager…</option>')+mgrs.map(m=>`<option value="${m.id}" ${m.id===p.manager_id?'selected':''}>${escA(m.full_name||m.email)} · ${escA(m.email||'')}</option>`).join('');
   document.getElementById('pe-mgr-note').style.display=id?'block':'none';
@@ -2212,6 +2223,12 @@ async function savePropEdit(){
   const r=await teamCall(_peId?{action:'updateProperty',propertyId:_peId,managerId:mgr,...fields}:{action:'createProperty',userId:mgr,...fields});
   b.disabled=false;b.textContent='Save';
   if(r.error) return fail(r.error);
+  // Public info page settings (needs supabase-property-info.sql)
+  const pid=_peId||r.propertyId;
+  if(pid){
+    const {error:ie}=await sb.from('properties').update({info_public:document.getElementById('pe-info-public').checked,info_tow_contact:v('pe-info-tow')||null}).eq('id',pid);
+    if(ie) toast(/info_public|info_tow_contact|column/i.test(ie.message||'')?'Saved. The info page settings need supabase-property-info.sql run first.':'Saved, but the info page settings didn\'t save: '+ie.message);
+  }
   if(_peReq&&!_peId){await teamCall({action:'markRequestApproved',requestId:_peReq,propertyId:r.propertyId});_peReq=null;loadPropertyRequests();}
   closeModal('modal-propedit');toast(_peId?'Property saved':'Property created');
   await loadProperties();renderManagers(allManagers);
